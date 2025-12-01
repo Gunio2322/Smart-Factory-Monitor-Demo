@@ -8,15 +8,312 @@ Projekt edukacyjny pokazujący komunikację SCADA web → PLC.
 ## 📋 Spis treści
 
 1. [Przegląd projektu](#-przegląd-projektu)
-2. [Architektura systemu](#-architektura-systemu)
-3. [Wymagania](#-wymagania)
-4. [Instalacja](#-instalacja-krok-po-kroku)
-5. [Konfiguracja PLC](#-konfiguracja-plc-fx5u-32)
-6. [Uruchomienie](#-uruchomienie)
-7. [Jak to działa](#-jak-to-działa)
-8. [Program PLC (Structured Text)](#-program-plc-structured-text)
-9. [API Reference](#-api-reference)
-10. [Rozwój projektu](#-rozwój-projektu)
+2. [Co to są rejestry PLC - podstawy](#-co-to-są-rejestry-plc---podstawy-dla-początkujących)
+3. [Protokół Modbus TCP](#-protokół-modbus-tcp)
+4. [Biblioteka modbus-serial](#-biblioteka-modbus-serial)
+5. [WebSocket - komunikacja real-time](#-websocket---komunikacja-real-time)
+6. [Architektura systemu](#-architektura-systemu)
+7. [Wymagania](#-wymagania)
+8. [Instalacja](#-instalacja-krok-po-kroku)
+9. [Konfiguracja PLC](#-konfiguracja-plc-fx5u-32)
+10. [Uruchomienie](#-uruchomienie)
+11. [Jak to działa](#-jak-to-działa)
+12. [Program PLC (Structured Text)](#-program-plc-structured-text)
+13. [API Reference](#-api-reference)
+14. [Przykłady pracy z rejestrami](#-przykłady-pracy-z-rejestrami)
+15. [Rozwój projektu](#-rozwój-projektu)
+
+---
+
+## 📚 Co to są rejestry PLC - podstawy (dla początkujących)
+
+### Czym jest PLC?
+
+**PLC (Programmable Logic Controller)** to programowalny sterownik, który kontroluje maszyny i procesy przemysłowe. Działa jak komputer, ale jest zaprojektowany do pracy w trudnych warunkach (wilgoć, kurz, wibracje).
+
+### Rejestry - "pamięć" PLC
+
+Rejestry to miejsca w pamięci PLC, gdzie przechowywane są dane. Wyobraź sobie je jak szuflady w szafie - każda ma swój numer i może przechowywać określony typ informacji.
+
+#### **Główne typy rejestrów w Mitsubishi FX5U:**
+
+| Typ rejestru | Oznaczenie | Co przechowuje | Przykład użycia |
+|--------------|------------|----------------|-----------------|
+| **Input** (Wejście) | X0, X1, X2... | Stan czujników, przycisków | X0 = czujnik ruchu |
+| **Output** (Wyjście) | Y0, Y1, Y2... | Sterowanie urządzeniami | Y0 = silnik ON/OFF |
+| **Data Register** | D0, D1, D2... | Liczby (0-65535) | D0 = temperatura |
+| **Memory** (Pamięć) | M0, M1, M2... | Flagi (0/1, True/False) | M0 = tryb automatyczny |
+| **Timer** | T0, T1, T2... | Odmierzanie czasu | T0 = opóźnienie 5s |
+| **Counter** | C0, C1, C2... | Liczenie impulsów | C0 = ilość produktów |
+
+### Modbus - "język" komunikacji
+
+**Modbus** to protokół komunikacyjny - sposób, w jaki urządzenia rozmawiają ze sobą. To jak wspólny język między komputerem a PLC.
+
+#### **Typy danych w Modbus:**
+
+| Typ Modbus | Opis | Zakres | PLC Mitsubishi |
+|------------|------|--------|----------------|
+| **Coil** (Cewka) | 1 bit (ON/OFF) | 0 lub 1 | Y0-Y7 (Outputs) |
+| **Discrete Input** | 1 bit tylko odczyt | 0 lub 1 | X0-X7 (Inputs) |
+| **Holding Register** | 16-bit liczba | 0-65535 | D0-D999 (Data) |
+| **Input Register** | 16-bit tylko odczyt | 0-65535 | D0-D999 (odczyt) |
+
+### Mapowanie adresów
+
+W naszym projekcie:
+
+```
+┌─────────────────────────────────────────────┐
+│  DASHBOARD           MODBUS         PLC     │
+├─────────────────────────────────────────────┤
+│  Przycisk START  →  Coil 0      →   Y0     │
+│  Przycisk STOP   →  Coil 0      →   Y0     │
+│  LED Indicator   ←  Disc.Input 0 ←  X0     │
+└─────────────────────────────────────────────┘
+```
+
+**Wyjaśnienie:**
+- **Y0** (Output/Coil) - Sterujemy silnikiem/urządzeniem
+- **X0** (Input) - Czujnik potwierdza, że urządzenie działa
+
+---
+
+## 🔌 Protokół Modbus TCP
+
+### Co to jest Modbus TCP?
+
+**Modbus TCP** to protokół przemysłowy do komunikacji przez sieć Ethernet. Pozwala komputerowi "rozmawiać" z PLC przez zwykły kabel sieciowy.
+
+### Dlaczego Modbus TCP?
+
+✅ **Prosty** - łatwy do nauczenia
+✅ **Uniwersalny** - działa z wieloma producentami PLC
+✅ **Szybki** - komunikacja przez Ethernet (10-100 Mbps)
+✅ **Otwarty standard** - darmowy, bez licencji
+
+### Komendy Modbus użyte w projekcie
+
+| Kod funkcji | Nazwa | Co robi | Użycie w projekcie |
+|-------------|-------|---------|-------------------|
+| **01 (0x01)** | Read Coils | Odczyt wyjść (Y) | Sprawdzamy Y0 |
+| **02 (0x02)** | Read Discrete Inputs | Odczyt wejść (X) | **Odczytujemy X0** ✅ |
+| **05 (0x05)** | Write Single Coil | Zapis 1 wyjścia | **Sterujemy Y0** ✅ |
+| **03 (0x03)** | Read Holding Registers | Odczyt rejestrów D | Potencjalne rozszerzenie |
+
+**W skrócie:**
+- Chcemy WŁĄCZYĆ Y0? → **Write Coil (0x05)** → Wyślij `1` do adresu 0
+- Chcemy SPRAWDZIĆ X0? → **Read Discrete Input (0x02)** → Odczytaj adres 0
+
+---
+
+## 📦 Biblioteka modbus-serial
+
+### Co to jest modbus-serial?
+
+**modbus-serial** to biblioteka JavaScript (Node.js), która implementuje protokół Modbus. Zamiast pisać niskopoziomowy kod sieciowy, używamy prostych funkcji.
+
+### Instalacja
+
+```bash
+npm install modbus-serial
+```
+
+### Jak działa w naszym projekcie?
+
+#### 1️⃣ **Inicjalizacja połączenia**
+
+```javascript
+import ModbusRTU from 'modbus-serial';
+
+const client = new ModbusRTU();
+
+// Połącz z PLC przez Ethernet
+await client.connectTCP('192.168.1.100', { port: 502 });
+client.setID(1);  // Unit ID sterownika
+```
+
+**Co się dzieje:**
+- Tworzymy klienta Modbus
+- Łączymy się z PLC po IP: `192.168.1.100`
+- Port `502` to standardowy port Modbus TCP
+- `setID(1)` - numer sterownika (zazwyczaj 1)
+
+#### 2️⃣ **Zapis do cewki (Y0) - START/STOP**
+
+```javascript
+// START - Włącz Y0
+async function setY0(state) {
+  await client.writeCoil(0, state);  // Adres 0 = Y0
+}
+
+// Użycie:
+await setY0(true);   // Y0 = HIGH (włączone)
+await setY0(false);  // Y0 = LOW (wyłączone)
+```
+
+**Funkcja Modbus:** `writeCoil(adres, wartość)`
+- `adres: 0` → Y0
+- `wartość: true/false` → 1/0
+
+#### 3️⃣ **Odczyt wejścia (X0) - Feedback**
+
+```javascript
+// Odczytaj status X0
+async function readX0() {
+  const result = await client.readDiscreteInputs(0, 1);
+  // result.data[0] = true/false
+  return result.data[0];
+}
+
+// Użycie:
+const x0State = await readX0();
+console.log('X0 is:', x0State ? 'HIGH' : 'LOW');
+```
+
+**Funkcja Modbus:** `readDiscreteInputs(startAdres, ilość)`
+- `adres: 0` → X0
+- `ilość: 1` → czytamy tylko 1 bit
+
+#### 4️⃣ **Odczyt rejestru danych (D0)**
+
+```javascript
+// Przykład: odczyt temperatury z D0
+async function readD0() {
+  const result = await client.readHoldingRegisters(0, 1);
+  return result.data[0];  // Liczba 0-65535
+}
+```
+
+### Kluczowe funkcje modbus-serial
+
+| Funkcja | Parametry | Zwraca | Przykład |
+|---------|-----------|--------|----------|
+| `writeCoil(addr, val)` | adres, true/false | Promise | Sterowanie Y0 |
+| `readDiscreteInputs(addr, cnt)` | adres, ilość | `{data: [bool]}` | Odczyt X0 |
+| `readCoils(addr, cnt)` | adres, ilość | `{data: [bool]}` | Odczyt Y0-Y7 |
+| `writeRegister(addr, val)` | adres, liczba | Promise | Zapis D0 |
+| `readHoldingRegisters(addr, cnt)` | adres, ilość | `{data: [num]}` | Odczyt D0 |
+
+---
+
+## 🌐 WebSocket - komunikacja real-time
+
+### Czym jest WebSocket?
+
+**WebSocket** to protokół umożliwiający **dwukierunkową komunikację** między przeglądarką a serwerem w czasie rzeczywistym.
+
+### HTTP vs WebSocket
+
+#### **Tradycyjne HTTP:**
+```
+Przeglądarka → [Pytanie] → Serwer
+Przeglądarka ← [Odpowiedź] ← Serwer
+(połączenie zamknięte)
+```
+❌ Każde pytanie = nowe połączenie
+❌ Przeglądarka musi pytać ciągle ("polling")
+❌ Wolne, nieefektywne
+
+#### **WebSocket:**
+```
+Przeglądarka ←═══════════════════════════════╗
+               [Otwarte połączenie 24/7]     ║
+Serwer     ═══════════════════════════════╝
+```
+✅ Jedno połączenie, otwarte cały czas
+✅ Serwer może wysłać dane gdy chce
+✅ Szybkie, efektywne (idealne dla real-time)
+
+### Jak działa w naszej aplikacji?
+
+#### **1. Serwer (server.js) - Nadawca**
+
+```javascript
+import { WebSocketServer } from 'ws';
+
+const wss = new WebSocketServer({ server });
+
+// Funkcja broadcast - wyślij do wszystkich
+function broadcastState(data) {
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(JSON.stringify({
+        type: 'plc-update',
+        data: data
+      }));
+    }
+  });
+}
+
+// Co 500ms wysyłamy aktualny stan PLC
+setInterval(async () => {
+  const state = await readAllStates();
+  broadcastState(state);
+}, 500);
+```
+
+**Co się dzieje:**
+- Tworzymy serwer WebSocket na porcie 3000
+- Co pół sekundy czytamy PLC (Y0 i X0)
+- Wysyłamy dane do **wszystkich** podłączonych przeglądarek
+
+#### **2. Klient (Dashboard.js) - Odbiorca**
+
+```javascript
+// Połączenie z WebSocket
+const ws = new WebSocket('ws://localhost:3000');
+
+// Nasłuchiwanie na wiadomości
+ws.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  
+  if (message.type === 'plc-update') {
+    // Aktualizuj stan na dashboardzie
+    setDeviceState(message.data);
+  }
+};
+
+// Wysyłanie komendy do serwera
+function handleStart() {
+  ws.send(JSON.stringify({
+    type: 'control',
+    action: 'start'
+  }));
+}
+```
+
+**Co się dzieje:**
+- React nawiązuje połączenie WebSocket z backendem
+- Nasłuchuje na wiadomości typu `plc-update`
+- Gdy dostanie dane, aktualizuje LED i przyciski
+- Może też wysłać komendę (START/STOP)
+
+### Przepływ danych w czasie rzeczywistym
+
+```
+┌────────────────────────────────────────────────────┐
+│  PLC (X0=1)                                        │
+└────────────────────────────────────────────────────┘
+                    ↓ (Modbus TCP - co 500ms)
+┌────────────────────────────────────────────────────┐
+│  Server.js: readX0() → x0State = true              │
+└────────────────────────────────────────────────────┘
+                    ↓ (WebSocket broadcast)
+┌────────────────────────────────────────────────────┐
+│  Dashboard.js: onmessage → LED zmienia kolor       │
+│  🟢 "Running"                                       │
+└────────────────────────────────────────────────────┘
+```
+
+**W 500ms PLC → Dashboard!**
+
+### Dlaczego WebSocket jest kluczowy?
+
+1. **Real-time monitoring** - widzisz zmiany natychmiast
+2. **Niska opóźnienie** - <100ms update
+3. **Efektywność** - jedno połączenie, nie tysiące requestów HTTP
+4. **Skalowalność** - jeden serwer może obsłużyć wiele dashboardów jednocześnie
 
 ---
 
@@ -479,6 +776,370 @@ W tym trybie X0 automatycznie odpowiada stanowi Y0 (z opóźnieniem 500ms).
 1. Rozszerz mapowanie I/O w PLC
 2. Dodaj odczyty/zapisy w `server.js`
 3. Stwórz komponenty React dla nowych kontrolek
+
+---
+
+## 💻 Przykłady pracy z rejestrami
+
+### Przykład 1: Odczyt wielu wejść (X0-X3)
+
+**Scenariusz:** Masz 4 czujniki podłączone do X0, X1, X2, X3
+
+```javascript
+// server.js - funkcja odczytu wielu wejść
+async function readMultipleInputs() {
+  try {
+    // Czytaj 4 kolejne wejścia zaczynając od X0
+    const result = await modbusClient.readDiscreteInputs(0, 4);
+    
+    return {
+      x0: result.data[0],  // Czujnik ruchu
+      x1: result.data[1],  // Czujnik drzwi
+      x2: result.data[2],  // Przycisk awaryjny
+      x3: result.data[3]   // Czujnik temperatury
+    };
+  } catch (error) {
+    console.error('Błąd odczytu:', error);
+  }
+}
+
+// Użycie
+const sensors = await readMultipleInputs();
+console.log('Czujnik ruchu:', sensors.x0 ? 'WYKRYTO' : 'BRAK');
+console.log('Drzwi:', sensors.x1 ? 'OTWARTE' : 'ZAMKNIĘTE');
+```
+
+### Przykład 2: Sterowanie wieloma wyjściami (Y0-Y3)
+
+**Scenariusz:** Steruj 4 urządzeniami (silnik, lampa, wentylator, pompa)
+
+```javascript
+// Włącz/wyłącz pojedyncze wyjście
+async function setOutput(outputNumber, state) {
+  await modbusClient.writeCoil(outputNumber, state);
+}
+
+// Przykłady użycia
+await setOutput(0, true);   // Y0 = ON (Silnik włączony)
+await setOutput(1, false);  // Y1 = OFF (Lampa wyłączona)
+await setOutput(2, true);   // Y2 = ON (Wentylator włączony)
+await setOutput(3, false);  // Y3 = OFF (Pompa wyłączona)
+
+// Włącz wszystko naraz
+async function startAll() {
+  await setOutput(0, true);  // Silnik
+  await setOutput(1, true);  // Lampa
+  await setOutput(2, true);  // Wentylator
+  await setOutput(3, true);  // Pompa
+}
+```
+
+### Przykład 3: Odczyt rejestru danych (temperatura)
+
+**Scenariusz:** Czujnik temperatury zapisuje wartość w rejestrze D0
+
+```javascript
+// Odczyt temperatury z rejestru D0
+async function readTemperature() {
+  try {
+    // Czytaj 1 rejestr zaczynając od D0
+    const result = await modbusClient.readHoldingRegisters(0, 1);
+    
+    const rawValue = result.data[0];  // 0-65535
+    const temperature = rawValue / 10; // Podziel przez 10 (jeśli PLC wysyła 235 = 23.5°C)
+    
+    return temperature;
+  } catch (error) {
+    console.error('Błąd odczytu temperatury:', error);
+  }
+}
+
+// Użycie z WebSocket
+setInterval(async () => {
+  const temp = await readTemperature();
+  broadcastState({
+    temperature: temp,
+    status: temp > 50 ? 'ALARM' : 'OK'
+  });
+}, 1000);
+```
+
+### Przykład 4: Zapis wartości do rejestru (nastawy)
+
+**Scenariusz:** Ustaw docelową prędkość silnika w rejestrze D10
+
+```javascript
+// Ustaw prędkość silnika (0-3000 RPM)
+async function setMotorSpeed(rpm) {
+  if (rpm < 0 || rpm > 3000) {
+    throw new Error('Prędkość poza zakresem 0-3000 RPM');
+  }
+  
+  // Zapisz do rejestru D10
+  await modbusClient.writeRegister(10, rpm);
+  console.log(`Ustawiono prędkość: ${rpm} RPM`);
+}
+
+// Endpoint API dla dashboardu
+app.post('/api/plc/speed', async (req, res) => {
+  try {
+    const { speed } = req.body;
+    await setMotorSpeed(speed);
+    res.json({ success: true, speed: speed });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+```
+
+### Przykład 5: Odczyt wielu rejestrów (monitoring)
+
+**Scenariusz:** Odczytaj dane procesowe z D0-D9
+
+```javascript
+async function readProcessData() {
+  try {
+    // Czytaj 10 rejestrów (D0-D9)
+    const result = await modbusClient.readHoldingRegisters(0, 10);
+    
+    return {
+      temperatura: result.data[0] / 10,     // D0: Temperatura (°C)
+      cisnienie: result.data[1] / 100,      // D1: Ciśnienie (bar)
+      predkosc: result.data[2],             // D2: Prędkość (RPM)
+      licznikCykli: result.data[3],         // D3: Liczba cykli
+      czasPracy: result.data[4] * 60,       // D4: Czas pracy (minuty → sekundy)
+      alarm: result.data[5],                // D5: Kod alarmu (0 = brak)
+      poziomCieczy: result.data[6],         // D6: Poziom (%)
+      moc: result.data[7] / 10,             // D7: Moc (kW)
+      napiecie: result.data[8] / 10,        // D8: Napięcie (V)
+      prad: result.data[9] / 100            // D9: Prąd (A)
+    };
+  } catch (error) {
+    console.error('Błąd odczytu danych:', error);
+  }
+}
+
+// Dashboard - aktualizacja co sekundę
+setInterval(async () => {
+  const data = await readProcessData();
+  broadcastState(data);
+}, 1000);
+```
+
+### Przykład 6: Sekwencja kontrolna (automatyka)
+
+**Scenariusz:** Uruchom proces w kolejności: Y0 → czekaj 2s → Y1 → czekaj 3s → Y2
+
+```javascript
+async function startSequence() {
+  console.log('🚀 Start sekwencji...');
+  
+  // Krok 1: Włącz pompa (Y0)
+  await modbusClient.writeCoil(0, true);
+  console.log('✅ Pompa włączona (Y0)');
+  await sleep(2000);  // Czekaj 2s
+  
+  // Krok 2: Włącz mieszadło (Y1)
+  await modbusClient.writeCoil(1, true);
+  console.log('✅ Mieszadło włączone (Y1)');
+  await sleep(3000);  // Czekaj 3s
+  
+  // Krok 3: Włącz grzanie (Y2)
+  await modbusClient.writeCoil(2, true);
+  console.log('✅ Grzanie włączone (Y2)');
+  
+  // Sprawdź feedback z czujników
+  const sensors = await modbusClient.readDiscreteInputs(0, 3);
+  if (sensors.data[0] && sensors.data[1] && sensors.data[2]) {
+    console.log('✅ Sekwencja zakończona - wszystko działa!');
+  } else {
+    console.log('⚠️ Ostrzeżenie - brak potwierdzenia z czujników');
+  }
+}
+
+// Helper function
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// API endpoint
+app.post('/api/plc/sequence/start', async (req, res) => {
+  await startSequence();
+  res.json({ success: true });
+});
+```
+
+### Przykład 7: Monitoring z alarmami
+
+**Scenariusz:** Sprawdzaj temperaturę i wysyłaj alarm gdy przekroczy 80°C
+
+```javascript
+let alarmActive = false;
+
+async function monitorTemperature() {
+  const result = await modbusClient.readHoldingRegisters(0, 1);
+  const temperature = result.data[0] / 10;
+  
+  // Sprawdź warunek alarmowy
+  if (temperature > 80 && !alarmActive) {
+    alarmActive = true;
+    
+    // Wyłącz urządzenie (Y0 = OFF)
+    await modbusClient.writeCoil(0, false);
+    
+    // Włącz lampę alarmową (Y5 = ON)
+    await modbusClient.writeCoil(5, true);
+    
+    // Broadcast alarm do dashboardu
+    broadcastState({
+      alarm: true,
+      message: `ALARM! Temperatura: ${temperature}°C`,
+      temperature: temperature
+    });
+    
+    console.log(`🚨 ALARM! Temperatura: ${temperature}°C - Urządzenie zatrzymane!`);
+  }
+  
+  // Reset alarmu gdy temperatura spadnie
+  if (temperature < 70 && alarmActive) {
+    alarmActive = false;
+    await modbusClient.writeCoil(5, false);  // Wyłącz lampę
+    console.log('✅ Temperatura normalna - alarm zresetowany');
+  }
+}
+
+// Monitoring co 500ms
+setInterval(monitorTemperature, 500);
+```
+
+### Przykład 8: Tabela mapowania adresów
+
+**Pełne mapowanie dla większego projektu:**
+
+```javascript
+// Konfiguracja mapowania I/O
+const IO_MAP = {
+  // WYJŚCIA (Coils)
+  outputs: {
+    MAIN_MOTOR: 0,      // Y0 - Silnik główny
+    CONVEYOR: 1,        // Y1 - Przenośnik
+    VALVE_1: 2,         // Y2 - Zawór 1
+    VALVE_2: 3,         // Y3 - Zawór 2
+    HEATER: 4,          // Y4 - Grzałka
+    ALARM_LAMP: 5       // Y5 - Lampa alarmowa
+  },
+  
+  // WEJŚCIA (Discrete Inputs)
+  inputs: {
+    MOTOR_RUNNING: 0,   // X0 - Feedback silnik
+    EMERGENCY_STOP: 1,  // X1 - Przycisk STOP
+    DOOR_SENSOR: 2,     // X2 - Czujnik drzwi
+    LEVEL_SENSOR: 3,    // X3 - Czujnik poziomu
+    TEMP_ALARM: 4       // X4 - Alarm temperatury
+  },
+  
+  // REJESTRY DANYCH (Holding Registers)
+  registers: {
+    TEMPERATURE: 0,     // D0 - Temperatura x10
+    PRESSURE: 1,        // D1 - Ciśnienie x100
+    SPEED_SETPOINT: 10, // D10 - Nastawa prędkości
+    SPEED_ACTUAL: 11,   // D11 - Aktualna prędkość
+    CYCLE_COUNT: 20,    // D20 - Licznik cykli
+    ERROR_CODE: 30      // D30 - Kod błędu
+  }
+};
+
+// Funkcje pomocnicze z nazwami
+async function setOutput(name, state) {
+  const address = IO_MAP.outputs[name];
+  await modbusClient.writeCoil(address, state);
+  console.log(`${name} → ${state ? 'ON' : 'OFF'}`);
+}
+
+async function readInput(name) {
+  const address = IO_MAP.inputs[name];
+  const result = await modbusClient.readDiscreteInputs(address, 1);
+  return result.data[0];
+}
+
+async function readRegister(name) {
+  const address = IO_MAP.registers[name];
+  const result = await modbusClient.readHoldingRegisters(address, 1);
+  return result.data[0];
+}
+
+// Przykłady użycia
+await setOutput('MAIN_MOTOR', true);
+await setOutput('CONVEYOR', true);
+
+const emergencyPressed = await readInput('EMERGENCY_STOP');
+const temperature = await readRegister('TEMPERATURE') / 10;
+```
+
+### Przykład 9: Dashboard z wieloma kontrolkami
+
+**Komponent React dla rozszerzonego dashboardu:**
+
+```javascript
+// Dashboard.js
+function Dashboard() {
+  const [plcData, setPlcData] = useState({
+    outputs: { Y0: false, Y1: false, Y2: false },
+    inputs: { X0: false, X1: false, X2: false },
+    registers: { temperature: 0, speed: 0 }
+  });
+  
+  useEffect(() => {
+    const ws = new WebSocket('ws://localhost:3000');
+    
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      setPlcData(data);
+    };
+    
+    return () => ws.close();
+  }, []);
+  
+  const handleControl = async (output, state) => {
+    await fetch(`/api/plc/output/${output}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state })
+    });
+  };
+  
+  return (
+    <div className="dashboard">
+      <h1>🏭 Panel Kontrolny</h1>
+      
+      {/* Wyjścia */}
+      <section>
+        <h2>Sterowanie</h2>
+        <button onClick={() => handleControl('Y0', true)}>
+          Włącz Silnik
+        </button>
+        <button onClick={() => handleControl('Y1', true)}>
+          Włącz Przenośnik
+        </button>
+      </section>
+      
+      {/* Wejścia */}
+      <section>
+        <h2>Czujniki</h2>
+        <LED label="Silnik" state={plcData.inputs.X0} />
+        <LED label="Stop Awaryjny" state={plcData.inputs.X1} alert />
+      </section>
+      
+      {/* Rejestry */}
+      <section>
+        <h2>Parametry</h2>
+        <div>Temperatura: {plcData.registers.temperature}°C</div>
+        <div>Prędkość: {plcData.registers.speed} RPM</div>
+      </section>
+    </div>
+  );
+}
+```
 
 ---
 
