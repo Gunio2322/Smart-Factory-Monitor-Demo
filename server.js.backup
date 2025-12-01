@@ -1,0 +1,255 @@
+const express = require('express');
+const http = require('http');
+const WebSocket = require('ws');
+const cors = require('cors');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+app.use(cors());
+app.use(express.json());
+app.use(express.static('public'));
+
+// Symulator danych PLC
+class PLCSimulator {
+  constructor() {
+    this.machines = [
+      { id: 1, name: 'CNC Milling #1', status: 'running', temp: 65, speed: 1200, cycles: 1250, pressure: 6.5 },
+      { id: 2, name: 'Press #2', status: 'running', temp: 58, speed: 850, cycles: 980, pressure: 8.2 },
+      { id: 3, name: 'Conveyor #3', status: 'running', temp: 62, speed: 1500, cycles: 2100, pressure: 4.1 },
+      { id: 4, name: 'Robot Arm #4', status: 'running', temp: 54, speed: 600, cycles: 450, pressure: 5.8 },
+      { id: 5, name: 'Packaging #5', status: 'running', temp: 48, speed: 1100, cycles: 1580, pressure: 3.2 }
+    ];
+    this.alarms = [];
+    this.demoMode = false;
+    this.demoStep = 0;
+  }
+
+  getData() {
+    return {
+      machines: this.machines,
+      alarms: this.alarms,
+      timestamp: new Date().toISOString(),
+      totalProduction: this.machines.reduce((sum, m) => sum + m.cycles, 0)
+    };
+  }
+
+  updateMachine(id, updates) {
+    const machine = this.machines.find(m => m.id === id);
+    if (machine) {
+      Object.assign(machine, updates);
+    }
+  }
+
+  addAlarm(machineId, message, severity = 'warning') {
+    const alarm = {
+      id: Date.now(),
+      machineId,
+      message,
+      severity,
+      timestamp: new Date().toISOString(),
+      acknowledged: false
+    };
+    this.alarms.unshift(alarm);
+    return alarm;
+  }
+
+  acknowledgeAlarm(alarmId) {
+    const alarm = this.alarms.find(a => a.id === alarmId);
+    if (alarm) {
+      alarm.acknowledged = true;
+      alarm.acknowledgedAt = new Date().toISOString();
+    }
+  }
+
+  // Demo scenario automation
+  startDemo() {
+    this.demoMode = true;
+    this.demoStep = 0;
+    console.log('🎬 Demo mode started');
+    
+    // Reset all machines to normal
+    this.machines.forEach(m => {
+      m.status = 'running';
+      m.temp = 55 + Math.random() * 10;
+    });
+    this.alarms = [];
+
+    // Demo sequence
+    setTimeout(() => this.demoScenario(), 5000);
+  }
+
+  demoScenario() {
+    if (!this.demoMode) return;
+
+    switch(this.demoStep) {
+      case 0:
+        console.log('📊 Demo Step 1: Normal operation');
+        this.demoStep++;
+        setTimeout(() => this.demoScenario(), 8000);
+        break;
+      
+      case 1:
+        console.log('⚠️  Demo Step 2: Temperature rising on Machine #3');
+        this.updateMachine(3, { temp: 75, status: 'warning' });
+        this.addAlarm(3, 'Temperature above normal (75°C)', 'warning');
+        this.demoStep++;
+        setTimeout(() => this.demoScenario(), 5000);
+        break;
+      
+      case 2:
+        console.log('🔥 Demo Step 3: Critical temperature!');
+        this.updateMachine(3, { temp: 85, status: 'alarm' });
+        this.addAlarm(3, 'CRITICAL: Temperature 85°C - Immediate action required!', 'critical');
+        this.demoStep++;
+        setTimeout(() => this.demoScenario(), 8000);
+        break;
+      
+      case 3:
+        console.log('✅ Demo Step 4: Problem resolved');
+        this.updateMachine(3, { temp: 62, status: 'running' });
+        this.demoStep++;
+        setTimeout(() => this.demoScenario(), 5000);
+        break;
+      
+      case 4:
+        console.log('🎬 Demo completed - restarting loop');
+        this.demoStep = 0;
+        setTimeout(() => this.demoScenario(), 10000);
+        break;
+    }
+  }
+
+  stopDemo() {
+    this.demoMode = false;
+    console.log('⏹️  Demo mode stopped');
+  }
+
+  // Symulacja normalnych fluktuacji
+  simulate() {
+    this.machines.forEach(machine => {
+      if (machine.status === 'running' && !this.demoMode) {
+        // Małe losowe zmiany
+        machine.temp += (Math.random() - 0.5) * 2;
+        machine.temp = Math.max(45, Math.min(70, machine.temp));
+        
+        machine.speed += (Math.random() - 0.5) * 50;
+        machine.cycles += Math.floor(Math.random() * 5);
+        
+        machine.pressure += (Math.random() - 0.5) * 0.3;
+        machine.pressure = Math.max(2, Math.min(10, machine.pressure));
+      }
+    });
+  }
+}
+
+const plc = new PLCSimulator();
+
+// Symulacja co 2 sekundy
+setInterval(() => {
+  plc.simulate();
+}, 2000);
+
+// WebSocket broadcasting
+wss.on('connection', (ws) => {
+  console.log('🔌 Client connected');
+  
+  // Wyślij bieżące dane
+  ws.send(JSON.stringify({ type: 'init', data: plc.getData() }));
+  
+  ws.on('message', (message) => {
+    try {
+      const msg = JSON.parse(message);
+      
+      if (msg.type === 'acknowledge') {
+        plc.acknowledgeAlarm(msg.alarmId);
+        broadcast({ type: 'update', data: plc.getData() });
+      }
+    } catch (e) {
+      console.error('Error parsing message:', e);
+    }
+  });
+
+  ws.on('close', () => {
+    console.log('🔌 Client disconnected');
+  });
+});
+
+function broadcast(data) {
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(JSON.stringify(data));
+    }
+  });
+}
+
+// Broadcast updates co 2 sekundy
+setInterval(() => {
+  broadcast({ type: 'update', data: plc.getData() });
+}, 2000);
+
+// API Endpoints
+app.get('/api/status', (req, res) => {
+  res.json(plc.getData());
+});
+
+app.get('/api/machines', (req, res) => {
+  res.json(plc.machines);
+});
+
+app.get('/api/alarms', (req, res) => {
+  res.json(plc.alarms);
+});
+
+app.post('/api/alarms/:id/acknowledge', (req, res) => {
+  plc.acknowledgeAlarm(parseInt(req.params.id));
+  res.json({ success: true });
+});
+
+app.post('/api/demo/start', (req, res) => {
+  plc.startDemo();
+  res.json({ success: true, message: 'Demo started' });
+});
+
+app.post('/api/demo/stop', (req, res) => {
+  plc.stopDemo();
+  res.json({ success: true, message: 'Demo stopped' });
+});
+
+app.get('/api/machine/:id/history', (req, res) => {
+  // Mock historical data
+  const history = [];
+  const now = Date.now();
+  for (let i = 24; i >= 0; i--) {
+    history.push({
+      timestamp: new Date(now - i * 3600000).toISOString(),
+      temp: 55 + Math.random() * 15,
+      speed: 800 + Math.random() * 400,
+      cycles: Math.floor(800 + Math.random() * 1500)
+    });
+  }
+  res.json(history);
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+  console.log(`
+╔═══════════════════════════════════════════════════════════╗
+║  🏭 Smart Factory Monitor - DEMO Server                  ║
+╠═══════════════════════════════════════════════════════════╣
+║  Server: http://localhost:${PORT}                           ║
+║  WebSocket: ws://localhost:${PORT}                          ║
+║                                                           ║
+║  API Endpoints:                                           ║
+║  • GET  /api/status          - Current system status     ║
+║  • GET  /api/machines        - All machines data         ║
+║  • GET  /api/alarms          - Active alarms             ║
+║  • POST /api/demo/start      - Start demo scenario       ║
+║  • POST /api/demo/stop       - Stop demo scenario        ║
+║                                                           ║
+║  🎬 Ready for client presentation!                       ║
+╚═══════════════════════════════════════════════════════════╝
+  `);
+});

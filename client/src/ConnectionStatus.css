@@ -1,0 +1,100 @@
+/* Connection Status Container */
+.connection-status {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+}
+
+.connection-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  transition: all 0.3s ease;
+}
+
+.connection-item.connected {
+  background: rgba(0, 255, 136, 0.1);
+  border: 1px solid rgba(0, 255, 136, 0.3);
+}
+
+.connection-item.disconnected {
+  background: rgba(255, 51, 102, 0.1);
+  border: 1px solid rgba(255, 51, 102, 0.3);
+}
+
+/* Connection Indicator (LED) */
+.connection-indicator {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  position: relative;
+  transition: all 0.3s ease;
+}
+
+.connection-item.connected .connection-indicator {
+  background: #00ff88;
+  box-shadow: 0 0 15px rgba(0, 255, 136, 0.8);
+  animation: connectedPulse 2s infinite;
+}
+
+.connection-item.disconnected .connection-indicator {
+  background: #ff3366;
+  box-shadow: 0 0 10px rgba(255, 51, 102, 0.6);
+  animation: disconnectedBlink 1s infinite;
+}
+
+@keyframes connectedPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(0, 255, 136, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(0, 255, 136, 1);
+  }
+}
+
+@keyframes disconnectedBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Connection Label */
+.connection-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.connection-name {
+  font-size: 12px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.connection-item.connected .connection-name {
+  color: #00ff88;
+}
+
+.connection-item.disconnected .connection-name {
+  color: #ff3366;
+}
+
+.connection-state {
+  font-size: 11px;
+  color: #888;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .connection-status {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .connection-item {
+    width: 100%;
+  }
+}

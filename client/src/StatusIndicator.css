@@ -1,0 +1,251 @@
+/* Status Indicator Container */
+.status-indicator-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 25px;
+  padding: 20px;
+}
+
+/* LED Indicator */
+.led-indicator {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: ledPulse 2s infinite;
+}
+
+@keyframes ledPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+/* LED Glow Effect */
+.led-glow {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transition: all 0.5s ease;
+}
+
+/* LED Core */
+.led-core {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 4px solid;
+  transition: all 0.5s ease;
+  z-index: 1;
+}
+
+.led-core::before {
+  content: '';
+  position: absolute;
+  top: 15%;
+  left: 15%;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  filter: blur(5px);
+}
+
+/* LED States */
+.led-indicator.running .led-glow {
+  background: radial-gradient(circle, rgba(0, 255, 136, 0.4) 0%, rgba(0, 255, 136, 0) 70%);
+  box-shadow: 0 0 60px rgba(0, 255, 136, 0.6),
+              0 0 100px rgba(0, 255, 136, 0.4);
+}
+
+.led-indicator.running .led-core {
+  background: #00ff88;
+  border-color: #00ff88;
+  box-shadow: 0 0 30px rgba(0, 255, 136, 0.8),
+              inset 0 0 20px rgba(0, 255, 136, 0.5);
+}
+
+.led-indicator.starting .led-glow {
+  background: radial-gradient(circle, rgba(255, 170, 0, 0.4) 0%, rgba(255, 170, 0, 0) 70%);
+  box-shadow: 0 0 60px rgba(255, 170, 0, 0.6),
+              0 0 100px rgba(255, 170, 0, 0.4);
+  animation: blinkGlow 1s infinite;
+}
+
+.led-indicator.starting .led-core {
+  background: #ffaa00;
+  border-color: #ffaa00;
+  box-shadow: 0 0 30px rgba(255, 170, 0, 0.8),
+              inset 0 0 20px rgba(255, 170, 0, 0.5);
+  animation: blinkCore 1s infinite;
+}
+
+@keyframes blinkGlow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@keyframes blinkCore {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.led-indicator.stopped .led-glow {
+  background: radial-gradient(circle, rgba(255, 51, 102, 0.2) 0%, rgba(255, 51, 102, 0) 70%);
+  box-shadow: 0 0 30px rgba(255, 51, 102, 0.3);
+}
+
+.led-indicator.stopped .led-core {
+  background: #333;
+  border-color: #ff3366;
+  box-shadow: 0 0 15px rgba(255, 51, 102, 0.4),
+              inset 0 0 10px rgba(0, 0, 0, 0.8);
+}
+
+/* Status Text */
+.status-text {
+  font-size: 32px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  transition: all 0.5s ease;
+  text-shadow: 0 0 10px currentColor;
+}
+
+.status-text.running {
+  color: #00ff88;
+  text-shadow: 0 0 20px rgba(0, 255, 136, 0.8);
+}
+
+.status-text.starting {
+  color: #ffaa00;
+  text-shadow: 0 0 20px rgba(255, 170, 0, 0.8);
+  animation: textBlink 1s infinite;
+}
+
+@keyframes textBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.status-text.stopped {
+  color: #ff3366;
+  text-shadow: 0 0 15px rgba(255, 51, 102, 0.6);
+}
+
+/* Status Details */
+.status-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 300px;
+}
+
+.status-detail-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 20px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+  border-left: 3px solid rgba(0, 200, 255, 0.5);
+  transition: all 0.3s ease;
+}
+
+.status-detail-item:hover {
+  background: rgba(0, 0, 0, 0.5);
+  transform: translateX(5px);
+}
+
+.detail-label {
+  font-size: 14px;
+  color: #888;
+}
+
+.detail-value {
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  transition: all 0.3s ease;
+}
+
+.detail-value.active {
+  color: #00ff88;
+  text-shadow: 0 0 10px rgba(0, 255, 136, 0.5);
+}
+
+.detail-value.inactive {
+  color: #666;
+}
+
+/* Status Message */
+.status-message {
+  width: 100%;
+  max-width: 400px;
+}
+
+.message {
+  padding: 15px 20px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  animation: fadeIn 0.5s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.message.success {
+  background: rgba(0, 255, 136, 0.1);
+  border: 1px solid rgba(0, 255, 136, 0.3);
+  color: #00ff88;
+}
+
+.message.warning {
+  background: rgba(255, 170, 0, 0.1);
+  border: 1px solid rgba(255, 170, 0, 0.3);
+  color: #ffaa00;
+}
+
+.message.info {
+  background: rgba(0, 200, 255, 0.1);
+  border: 1px solid rgba(0, 200, 255, 0.3);
+  color: #00c8ff;
+}
+
+.message-icon {
+  font-size: 18px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .led-indicator {
+    width: 120px;
+    height: 120px;
+  }
+
+  .led-core {
+    width: 60px;
+    height: 60px;
+  }
+
+  .status-text {
+    font-size: 24px;
+  }
+}
