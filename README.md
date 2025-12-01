@@ -5,6 +5,8 @@
 System sterowania i monitoringu sterownika PLC z wykorzystaniem Node.js, React i Modbus TCP.
 Projekt edukacyjny pokazujący komunikację SCADA web → PLC.
 
+![Dashboard Preview](public/dashboard.png)
+
 ## 📋 Spis treści
 
 1. [Przegląd projektu](#-przegląd-projektu)
