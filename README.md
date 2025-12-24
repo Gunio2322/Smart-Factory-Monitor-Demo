@@ -7,6 +7,26 @@ Projekt edukacyjny pokazujący komunikację SCADA web → PLC.
 
 ![Dashboard Preview](dashboard.png)
 
+## ✨ Nowe funkcje v2.0
+
+### 🔄 Auto-Reconnect & Recovery System
+- ✅ **Automatyczne ponowne łączenie** z PLC przy utracie połączenia
+- ✅ **Exponential backoff** - inteligentne opóźnienia między próbami
+- ✅ **Watchdog monitoring** - wykrywanie zawieszeń połączenia
+- ✅ **WebSocket heartbeat** - automatyczne usuwanie martwych połączeń
+- ✅ **Health check API** - monitoring stanu systemu (`/api/health`)
+- ✅ **Manual reconnect** - ręczne wymuszenie reconnect (`/api/plc/reconnect`)
+
+**Zobacz:** [RECOVERY-GUIDE.md](RECOVERY-GUIDE.md) - Pełna dokumentacja systemu recovery
+
+**Szybki test:**
+```bash
+./test-reconnect.sh        # Sprawdź status i przetestuj reconnect
+./health-check.sh          # Health check z możliwością manual reconnect
+```
+
+---
+
 ## 📋 Spis treści
 
 1. [Przegląd projektu](#-przegląd-projektu)
@@ -22,8 +42,9 @@ Projekt edukacyjny pokazujący komunikację SCADA web → PLC.
 11. [Jak to działa](#-jak-to-działa)
 12. [Program PLC (Structured Text)](#-program-plc-structured-text)
 13. [API Reference](#-api-reference)
-14. [Przykłady pracy z rejestrami](#-przykłady-pracy-z-rejestrami)
-15. [Rozwój projektu](#-rozwój-projektu)
+14. [Auto-Reconnect & Recovery](#-auto-reconnect--recovery)
+15. [Przykłady pracy z rejestrami](#-przykłady-pracy-z-rejestrami)
+16. [Rozwój projektu](#-rozwój-projektu)
 
 ---
 
@@ -496,14 +517,16 @@ FX5U-32 automatycznie mapuje:
 
 ## 🚀 Uruchomienie
 
-### Tryb Development (z Hot Reload)
+### Tryb Development (z Hot Reload) 🔥
+
+**Dla developmentu z automatycznym odświeżaniem:**
 
 **Terminal 1 - Backend:**
 ```bash
-npm run dev
+node server.js
 ```
 
-**Terminal 2 - Frontend:**
+**Terminal 2 - Frontend (webpack-dev-server):**
 ```bash
 cd client
 npm start
@@ -511,21 +534,49 @@ npm start
 
 Dashboard otworzy się automatycznie: `http://localhost:3000`
 
-### Tryb Production
+**Uwaga:** Komunikat webpack "not optimized" to normalne w development mode.
 
-**Build frontendu:**
+---
+
+### Tryb Production (Optimized) ⚡
+
+**Dla wdrożenia i optymalnej wydajności:**
+
+**1. Zbuduj frontend:**
 ```bash
-cd client
 npm run build
-cd ..
 ```
 
-**Uruchom serwer:**
+**2. Uruchom serwer (serwuje zoptymalizowany build):**
 ```bash
-npm start
+node server.js
 ```
 
 Otwórz przeglądarkę: `http://localhost:3000`
+
+**Zobacz:** [DEPLOYMENT-GUIDE.md](DEPLOYMENT-GUIDE.md) - Pełny przewodnik deployment
+
+---
+
+### Production z PM2 (rekomendowane)
+
+```bash
+# Install PM2 globally
+npm install -g pm2
+
+# Build frontend
+npm run build
+
+# Start with PM2
+pm2 start server.js --name plc-dashboard
+
+# Monitor
+pm2 monit
+
+# Auto-restart on reboot
+pm2 startup
+pm2 save
+```
 
 ---
 
@@ -1142,6 +1193,118 @@ function Dashboard() {
   );
 }
 ```
+
+---
+
+## 🔄 Auto-Reconnect & Recovery
+
+System automatycznego przywracania połączeń zapewnia niezawodność aplikacji.
+
+### Funkcje
+
+#### 1. Modbus TCP Auto-Reconnect
+- **Wykrywanie utraty połączenia** - automatyczne przy błędach "Port Not Open", "Timeout"
+- **Exponential backoff** - inteligentne opóźnienia: 5s → 7.5s → 11.25s → ... → 60s (max)
+- **Nieskończone próby** - domyślnie bez limitu (konfigurowalny)
+- **Watchdog** - sprawdza aktywność co 30s, wykrywa zawieszenia
+
+#### 2. WebSocket Heartbeat
+- **Ping/Pong** co 30 sekund
+- **Automatyczne usuwanie** martwych połączeń
+- **Graceful reconnect** po stronie klienta
+
+#### 3. API Endpoints
+
+**Health Check:**
+```bash
+curl http://localhost:3000/api/health
+```
+
+Odpowiedź:
+```json
+{
+  "status": "healthy",
+  "plc": {
+    "connected": true,
+    "host": "192.168.3.250",
+    "timeSinceLastRead": "2.5s",
+    "reconnectAttempts": 0
+  },
+  "websocket": {
+    "clients": 3,
+    "active": 3
+  }
+}
+```
+
+**Manual Reconnect:**
+```bash
+curl -X POST http://localhost:3000/api/plc/reconnect
+```
+
+### Konfiguracja
+
+W `server.js` (config):
+```javascript
+reconnectDelay: 5000,         // Początkowe opóźnienie (5s)
+maxReconnectDelay: 60000,     // Max opóźnienie (60s)
+reconnectBackoff: 1.5,        // Mnożnik exponential backoff
+maxReconnectAttempts: 0,      // 0 = nieskończone próby
+watchdogInterval: 30000       // Sprawdzanie co 30s
+```
+
+### Skrypty pomocnicze
+
+```bash
+# Test reconnect i health check
+./test-reconnect.sh
+
+# Health check z interaktywnym reconnect
+./health-check.sh
+
+# Monitoring w czasie rzeczywistym
+watch -n 2 'curl -s http://localhost:3000/api/health | jq ".plc.connected"'
+```
+
+### Scenariusze
+
+#### Scenariusz 1: Restart PLC
+1. PLC zostaje zrestartowany/wyłączony
+2. Aplikacja wykrywa błąd odczytu
+3. Rozpoczyna auto-reconnect z backoff
+4. Po powrocie PLC - automatyczne połączenie
+5. Dashboard wraca do normalnej pracy
+
+#### Scenariusz 2: Problem sieciowy
+1. Watchdog wykrywa brak odpowiedzi > 30s
+2. Wymusza reconnect
+3. Próbuje połączyć się co N sekund (backoff)
+4. Po przywróceniu sieci - łączy się automatycznie
+
+#### Scenariusz 3: Ręczny restart
+```bash
+curl -X POST http://localhost:3000/api/plc/reconnect
+```
+Resetuje licznik prób i wymusza natychmiastowe połączenie.
+
+### Logi systemowe
+
+```
+🔌 Connecting to PLC at 192.168.3.250:502 (attempt 1)
+✅ PLC Connected successfully (Modbus TCP)
+❌ Error reading X0: Port Not Open
+⚠️  Connection lost - attempting reconnect...
+⏳ Reconnecting in 5.0s... (attempt 1)
+⚠️  Watchdog: No successful read for 35s - triggering reconnect
+```
+
+### Dokumentacja szczegółowa
+
+Zobacz [RECOVERY-GUIDE.md](RECOVERY-GUIDE.md) dla:
+- Pełnej dokumentacji mechanizmów recovery
+- Testowania i troubleshooting
+- Konfiguracji produkcyjnej
+- Best practices
 
 ---
 

@@ -34,7 +34,13 @@ function Dashboard() {
 
   const connectWebSocket = useCallback(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}`;
+    // In development: connect to backend on port 3001
+    // In production: use same host as frontend
+    const backendPort = process.env.REACT_APP_BACKEND_PORT || '3001';
+    const host = process.env.NODE_ENV === 'production' 
+      ? window.location.host 
+      : `${window.location.hostname}:${backendPort}`;
+    const wsUrl = `${protocol}//${host}`;
     
     console.log('🔌 Connecting to WebSocket:', wsUrl);
     
@@ -52,7 +58,17 @@ function Dashboard() {
         
         if (message.type === 'init' || message.type === 'plc-update') {
           setPlcState(message.data);
-          setConnected(message.connected !== undefined ? message.connected : true);
+          // Update PLC connection status
+          const plcConnected = message.connected !== undefined ? message.connected : 
+                               message.plcConnected !== undefined ? message.plcConnected : true;
+          setConnected(plcConnected);
+        } else if (message.type === 'connection-status') {
+          // Real-time connection status update
+          console.log('📡 PLC Connection status:', message.connected ? 'ONLINE' : 'OFFLINE');
+          setConnected(message.connected);
+          if (message.data) {
+            setPlcState(message.data);
+          }
         }
       } catch (err) {
         console.error('Error parsing WebSocket message:', err);
